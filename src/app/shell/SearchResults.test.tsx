@@ -10532,7 +10532,12 @@ it("loads verified names for a settled search page in the background and shows t
     ...scriptedTransport(viewer.pubkey, relay.pubkey).transport,
     verifiedProfiles: { pubkey: relay.pubkey, multipleIssuers: false },
     async query(filters, signal) {
-      if (filters.some((filter) => filter.search !== undefined)) return hits;
+      if (
+        filters.some(
+          (filter) => filter.search !== undefined && !filter.kinds?.includes(0),
+        )
+      )
+        return hits;
       if (!filters.some((filter) => filter.kinds?.includes(30382)))
         return discovery.filter((event) =>
           filters.some((filter) => matchFilter(filter as Filter, event)),

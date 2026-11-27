@@ -1626,16 +1626,15 @@ export function SearchResults({
     .slice(0, PERSON_ROWS);
   const personResults = shownPeople.map(personDestination);
   // People match by username and verified full name too, so the group grades
-  // by its best person's own match, not the label shown: a shown name that
+  // by the best match among them, not the label shown: a shown name that
   // starts with the text, a later word, or else part of a name.
-  const bestPerson = [...shownPeople].sort((a, b) => a.score - b.score)[0];
+  const bestRank = Math.min(...shownPeople.map(({ rank }) => rank));
   const personTier =
-    bestPerson &&
-    (bestPerson.rank <= MatchRank.prefix
-      ? bestPerson.rank
-      : bestPerson.rank <= 3
+    bestRank <= MatchRank.prefix
+      ? bestRank
+      : bestRank <= 3
         ? MatchRank.wordStart
-        : MatchRank.substring);
+        : MatchRank.substring;
   // The viewer's Bestie is reached through its DM, so that DM follows its
   // "New chat" row directly rather than its chats; other agents keep #1471's
   // order. The row finds Bestie by any of its names (with or without "@"), so
