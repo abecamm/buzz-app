@@ -1621,10 +1621,21 @@ export function SearchResults({
       ),
     };
   };
-  const personResults = rankedPeople
+  const shownPeople = rankedPeople
     .filter(({ person }) => !person.agent)
-    .slice(0, PERSON_ROWS)
-    .map(personDestination);
+    .slice(0, PERSON_ROWS);
+  const personResults = shownPeople.map(personDestination);
+  // People match by username and verified full name too, so the group grades
+  // by its best person's own match, not the label shown: a shown name that
+  // starts with the text, a later word, or else part of a name.
+  const bestPerson = [...shownPeople].sort((a, b) => a.score - b.score)[0];
+  const personTier =
+    bestPerson &&
+    (bestPerson.rank <= MatchRank.prefix
+      ? bestPerson.rank
+      : bestPerson.rank <= 3
+        ? MatchRank.wordStart
+        : MatchRank.substring);
   // The viewer's Bestie is reached through its DM, so that DM follows its
   // "New chat" row directly rather than its chats; other agents keep #1471's
   // order. The row finds Bestie by any of its names (with or without "@"), so
@@ -2186,6 +2197,7 @@ export function SearchResults({
       destinations: personResults,
       headingStatus: slowPeople ? "Searching…" : undefined,
       best: Math.min(...personResults.map(({ score }) => score)),
+      nameTier: personTier,
     },
     {
       label: "Direct messages",
@@ -2227,9 +2239,9 @@ export function SearchResults({
         Number(b.lead) - Number(a.lead) ||
         (a.lead ? 0 : a.best - b.best),
     )
-    .map(({ best, lead, named, ...group }) => {
+    .map(({ best, lead, named, nameTier, ...group }) => {
       const top = group.destinations[0];
-      const tier = top ? rankName(top.label) : undefined;
+      const tier = nameTier ?? (top ? rankName(top.label) : undefined);
       const remembered = !!top && top.key === picked;
       const why = named
         ? "Exact name"
