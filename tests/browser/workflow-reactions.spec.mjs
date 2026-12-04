@@ -45,7 +45,13 @@ test("discovers channel workflow reactions on demand, explains branches and reac
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Shift+Tab");
   await expect(review).toBeFocused();
-  await expect(page.getByRole("tooltip")).toContainText("Review complete");
+  // A neighboring hint can remain mounted during its closing animation.
+  await expect(
+    page.getByRole("tooltip", {
+      name: "✅: Triage — Review complete",
+      exact: true,
+    }),
+  ).toBeVisible();
   // Capture the real picker, not the native desktop or a production community.
   for (const theme of ["light", "dark"]) {
     await page.evaluate((theme) => {
@@ -75,7 +81,12 @@ test("discovers channel workflow reactions on demand, explains branches and reac
   });
   await expect(celebrate.locator("img")).toBeVisible();
   await celebrate.hover();
-  await expect(page.getByRole("tooltip")).toContainText("Celebrate");
+  await expect(
+    page.getByRole("tooltip", {
+      name: ":party:: Triage — Celebrate",
+      exact: true,
+    }),
+  ).toBeVisible();
   await celebrate.click();
   await expect
     .poll(() =>
