@@ -70,8 +70,21 @@ function Choices({ capability, channelId, session, disabled, choose }: Props) {
       </div>
     );
   }
-  if (!choices.items.length && !choices.incomplete && !snapshot.data.partial)
-    return null;
+  const available = choices.items.flatMap(({ emoji, labels }) => {
+    const custom = isReactionShortcode(emoji)
+      ? catalog.entries.find((entry) => `:${entry.shortcode}:` === emoji)
+      : undefined;
+    const source = custom && session.media(custom.url);
+    // Resolve aliases before deciding whether discovery is empty or partial.
+    return isReactionShortcode(emoji) && !source
+      ? []
+      : [{ emoji, labels, source }];
+  });
+  const incomplete =
+    choices.incomplete ||
+    snapshot.data.partial ||
+    available.length !== choices.items.length;
+  if (!available.length && !incomplete) return null;
   return (
     <section
       className={styles.workflowReactions}
@@ -92,13 +105,7 @@ function Choices({ capability, channelId, session, disabled, choose }: Props) {
         Configured triggers; other conditions may apply.
       </p>
       <div className={styles.workflowReactionGrid}>
-        {choices.items.map(({ emoji, labels }) => {
-          const custom = isReactionShortcode(emoji)
-            ? catalog.entries.find((entry) => `:${entry.shortcode}:` === emoji)
-            : undefined;
-          const source = custom && session.media(custom.url);
-          // Do not offer a custom alias the current community cannot resolve.
-          if (isReactionShortcode(emoji) && !source) return null;
+        {available.map(({ emoji, labels, source }) => {
           const label = `${emoji}: ${labels.join("; ")}`;
           return (
             <IconButton
@@ -123,7 +130,7 @@ function Choices({ capability, channelId, session, disabled, choose }: Props) {
           );
         })}
       </div>
-      {(choices.incomplete || snapshot.data.partial) && (
+      {incomplete && (
         <p className="text-caption">
           Some workflow triggers could not be listed.
         </p>

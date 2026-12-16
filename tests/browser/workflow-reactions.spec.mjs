@@ -146,5 +146,28 @@ test("discovers channel workflow reactions on demand, explains branches and reac
   await expect(
     page.getByRole("button", { name: "Retry workflow reactions" }),
   ).toHaveCount(0);
+  // A removed custom emoji must be disclosed even when it is the only trigger.
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    window.emojiFixture.onlyCustomWorkflow();
+    window.emojiFixture.remove();
+  });
+  await open();
+  await expect(
+    choices.getByText("Some workflow triggers could not be listed."),
+  ).toBeVisible();
+  await expect(choices.getByRole("button", { name: /:party:/ })).toHaveCount(0);
+  // The missing shortcut must not take away the ordinary reaction picker.
+  await page.getByRole("searchbox", { name: "Search emoji" }).fill("grinning");
+  await page.getByRole("button", { name: "😀", exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.emojiFixture.report.publications
+          .filter(({ event }) => event.kind === 7)
+          .map(({ event }) => event.content),
+      ),
+    )
+    .toEqual(["✅", ":party:", "😀"]);
   expect(errors.unexplained()).toEqual([]);
 });

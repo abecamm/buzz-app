@@ -138,6 +138,7 @@ const sessions = ["a", "b"].map((community) => {
   let catalog = makeSet();
   let workflowEnabled = true;
   let workflowFailure = false;
+  let workflowOnlyCustom = false;
   const workflow = (
     enabled = workflowEnabled,
     emoji = "✅",
@@ -153,7 +154,7 @@ steps:
   - id: reviewed
     name: Review complete
     action: send_message
-    if: 'trigger_emoji == "${emoji}"'
+    if: 'trigger_emoji == "${workflowOnlyCustom ? ":party:" : emoji}"'
     text: Fixture only
   - id: celebrate
     name: Celebrate
@@ -449,6 +450,10 @@ steps:
     disableWorkflow() {
       workflowEnabled = false;
     },
+    onlyCustomWorkflow() {
+      workflowEnabled = true;
+      workflowOnlyCustom = true;
+    },
     replace(empty = false) {
       time++;
       catalog = makeSet(empty);
@@ -506,6 +511,7 @@ Object.assign(window, {
   emojiFixture: {
     report,
     disableWorkflow: () => sessions[0]?.disableWorkflow(),
+    onlyCustomWorkflow: () => sessions[0]?.onlyCustomWorkflow(),
     failWorkflows: (value: boolean) => sessions[0]?.failWorkflows(value),
     replace: () => sessions[0]?.replace(),
     remove: () => sessions[0]?.replace(true),
