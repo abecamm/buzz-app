@@ -211,12 +211,25 @@
   border-radius: var(--radius-control);
 }
 
-.workflowReactions {
+/* Discovery uses the existing picker height, not extra height that reanchors an
+   upward-opening popup. Its results shrink only the bottom of Mart's viewport. */
+.emojiContent[data-workflows] {
+  height: var(--picker-panel-height);
+}
+/* biome-ignore lint/correctness/noUnknownPseudoClass: CSS Modules global selector targets the shared Tabs root. */
+.emojiContent[data-workflows] > :global(.buzz-tab-panels),
+.emojiContent[data-workflows] [role="tabpanel"],
+.emojiContent[data-workflows] .emojiMart {
+  flex: 1;
+}
+.workflowReactionPanel {
   flex-shrink: 0;
-  max-height: 12rem;
+  max-height: 50%;
   overflow-y: auto;
+}
+.workflowReactions {
   padding: var(--space-3);
-  border-bottom: 1px solid var(--border-standard);
+  border-top: 1px solid var(--border-standard);
 }
 .workflowReactionGrid {
   display: flex;

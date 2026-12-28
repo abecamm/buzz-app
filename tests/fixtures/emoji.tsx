@@ -139,6 +139,9 @@ const sessions = ["a", "b"].map((community) => {
   let workflowEnabled = true;
   let workflowFailure = false;
   let workflowOnlyCustom = false;
+  let workflowAnyReaction = false;
+  let workflowRead: Promise<void> | undefined;
+  let releaseWorkflowRead: (() => void) | undefined;
   const workflow = (
     enabled = workflowEnabled,
     emoji = "✅",
@@ -146,15 +149,26 @@ const sessions = ["a", "b"].map((community) => {
   ) =>
     signed(member, {
       kind: 30620,
-      content: `name: ${community === "a" ? "Triage" : "Other community"}
+      content: workflowAnyReaction
+        ? `name: Any reaction
 enabled: ${enabled}
 trigger:
   on: reaction_added
 steps:
+  - id: send
+    action: send_message
+    text: Fixture only
+`
+        : `name: ${community === "a" ? "Triage" : "Other community"}
+enabled: ${enabled}
+trigger:
+  on: reaction_added
+  filter: 'trigger_author == "${member.pubkey}"'
+steps:
   - id: reviewed
     name: Review complete
     action: send_message
-    if: 'trigger_emoji == "${workflowOnlyCustom ? ":party:" : emoji}"'
+    if: 'trigger_emoji == "${workflowOnlyCustom ? ":party:" : emoji}" && trigger_author == "${member.pubkey}"'
     text: Fixture only
   - id: celebrate
     name: Celebrate
@@ -198,6 +212,7 @@ steps:
             community,
             channels: filters.flatMap((filter) => filter["#h"] ?? []),
           });
+          await workflowRead;
           if (workflowFailure) throw new Error("Fixture workflows offline");
           return workflowDiscovery
             ? [
@@ -453,6 +468,22 @@ steps:
     onlyCustomWorkflow() {
       workflowEnabled = true;
       workflowOnlyCustom = true;
+      workflowAnyReaction = false;
+    },
+    anyReactionWorkflow() {
+      workflowEnabled = true;
+      workflowAnyReaction = true;
+    },
+    holdWorkflows() {
+      if (workflowRead) throw new Error("Workflow read already held");
+      workflowRead = new Promise<void>((resolve) => {
+        releaseWorkflowRead = resolve;
+      });
+    },
+    releaseWorkflows() {
+      releaseWorkflowRead?.();
+      workflowRead = undefined;
+      releaseWorkflowRead = undefined;
     },
     replace(empty = false) {
       time++;
@@ -512,6 +543,9 @@ Object.assign(window, {
     report,
     disableWorkflow: () => sessions[0]?.disableWorkflow(),
     onlyCustomWorkflow: () => sessions[0]?.onlyCustomWorkflow(),
+    anyReactionWorkflow: () => sessions[0]?.anyReactionWorkflow(),
+    holdWorkflows: () => sessions[0]?.holdWorkflows(),
+    releaseWorkflows: () => sessions[0]?.releaseWorkflows(),
     failWorkflows: (value: boolean) => sessions[0]?.failWorkflows(value),
     replace: () => sessions[0]?.replace(),
     remove: () => sessions[0]?.replace(true),

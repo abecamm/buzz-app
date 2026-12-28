@@ -3,7 +3,7 @@ import { isUnicodeEmojiOnly } from "../../features/messages/emoji-size";
 import { isReactionShortcode } from "../../features/relay/emoji";
 import { record, workflowYaml } from "../../features/workflows/protocol";
 import type { WorkflowDefinition } from "../../features/workflows/types";
-import { parseConditionExpression } from "../workflows/workflowConditionExpression";
+import { parseConditionExpressions } from "../workflows/workflowConditionExpression";
 
 export type WorkflowReaction = Readonly<{
   emoji: string;
@@ -17,15 +17,19 @@ function reaction(value: unknown): string | undefined {
     ? value
     : undefined;
 }
-function equality(value: unknown): string | undefined {
-  if (typeof value !== "string") return;
-  const parsed = parseConditionExpression(value, "reaction_added");
-  return parsed?.field === "trigger_emoji" && parsed.operator === "equals"
-    ? reaction(parsed.value)
-    : undefined;
+function conditionEmoji(
+  value: unknown,
+): { emoji?: string; excluded?: string } | undefined {
+  if (value === undefined || value === "true") return {};
+  if (typeof value !== "string" || !value.trim()) return;
+  const parsed = parseConditionExpressions(value, "reaction_added");
+  if (!parsed) return;
+  const condition = parsed.find(({ field }) => field === "trigger_emoji");
+  if (!condition) return {};
+  const emoji = reaction(condition.value);
+  if (!emoji) return;
+  return condition.operator === "equals" ? { emoji } : { excluded: emoji };
 }
-const unconditional = (value: unknown) =>
-  value === undefined || value === "true";
 
 /** Configuration discovery only. Never evaluate expressions or predict a run.
  * Unknown predicates are omitted rather than guessed. Preserve literal emoji,
@@ -60,44 +64,39 @@ export function workflowReactions(
       if (trigger.on !== "reaction_added" || trigger.filter === "false")
         continue;
       const declared = reaction(trigger.emoji);
-      const filtered = equality(trigger.filter);
-      if (!unconditional(trigger.filter) && !filtered) {
+      const filtered = conditionEmoji(trigger.filter);
+      if (!filtered || (trigger.emoji !== undefined && !declared)) {
         incomplete = true;
         continue;
       }
-      if (declared && filtered && declared !== filtered) continue;
-      if (trigger.emoji !== undefined && !declared) {
-        incomplete = true;
-        continue;
-      }
-      const fixed = declared ?? filtered;
+      if (declared && filtered.emoji && declared !== filtered.emoji) continue;
+      const fixed = declared ?? filtered.emoji;
+      if (fixed && fixed === filtered.excluded) continue;
       let found = false;
+      let unlistedStep = false;
       for (const step of config.steps) {
         if (!record(step) || step.if === "false") continue;
-        const branch = equality(step.if);
-        if (!unconditional(step.if) && !branch) {
+        const branch = conditionEmoji(step.if);
+        if (!branch) {
           incomplete = true;
+          unlistedStep = true;
           continue;
         }
-        if (fixed && branch && fixed !== branch) continue;
-        const emoji = fixed ?? branch;
-        if (!emoji) {
-          incomplete = true;
-          continue;
-        }
+        if (fixed && branch.emoji && fixed !== branch.emoji) continue;
+        const emoji = fixed ?? branch.emoji;
+        // Broad reaction/author/message conditions have no finite emoji list.
+        if (!emoji) continue;
+        if (emoji === filtered.excluded || emoji === branch.excluded) continue;
         const name =
           typeof step.name === "string" && step.name.trim()
             ? step.name.trim()
             : String(step.id).replaceAll("_", " ");
-        add(emoji, branch ? `${summary.name} — ${name}` : summary.name);
+        add(emoji, branch.emoji ? `${summary.name} — ${name}` : summary.name);
         found = true;
       }
-      if (
-        fixed &&
-        !found &&
-        config.steps.some((step) => record(step) && step.if !== "false")
-      ) {
-        // The declared trigger is discoverable even if its steps are conditional.
+      if (fixed && !found && unlistedStep) {
+        // Preserve a declared trigger with unsupported step predicates, but not
+        // a known conflicting emoji branch. The partial notice still applies.
         add(fixed, summary.name);
       }
     } catch {

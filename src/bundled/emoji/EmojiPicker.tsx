@@ -414,35 +414,37 @@ export function EmojiPicker({
   }
   const emojiContent = (
     <>
-      {reaction && workflowContext && (
-        <ContributionBoundary
-          fallback={
-            <p className={styles.emojiStatus}>
-              Workflow reactions unavailable. Close and reopen the picker to
-              retry.
-            </p>
-          }
-        >
-          <Suspense fallback={null}>
-            <WorkflowReactions
-              key={`${scope}:${workflowContext.channelId}`}
-              {...workflowContext}
-              session={session}
-              disabled={disabled}
-              choose={(value) => {
-                onInsert.current(value);
-                accepted.current = true;
-                setOpen(false);
-              }}
-            />
-          </Suspense>
-        </ContributionBoundary>
-      )}
       <div className={styles.emojiMart}>
         <div ref={setHost} tabIndex={-1} />
         {addEmojiAction}
         {skinToneAction}
       </div>
+      {reaction && workflowContext && (
+        <div className={styles.workflowReactionPanel}>
+          <ContributionBoundary
+            fallback={
+              <p className={styles.emojiStatus}>
+                Workflow reactions unavailable. Close and reopen the picker to
+                retry.
+              </p>
+            }
+          >
+            <Suspense fallback={null}>
+              <WorkflowReactions
+                key={`${scope}:${workflowContext.channelId}`}
+                {...workflowContext}
+                session={session}
+                disabled={disabled}
+                choose={(value) => {
+                  onInsert.current(value);
+                  accepted.current = true;
+                  setOpen(false);
+                }}
+              />
+            </Suspense>
+          </ContributionBoundary>
+        </div>
+      )}
     </>
   );
   const gifContent = community && (
@@ -479,7 +481,11 @@ export function EmojiPicker({
     />
   );
   const picker = (
-    <div className={styles.emojiContent} data-tabs={showGifTab || undefined}>
+    <div
+      className={styles.emojiContent}
+      data-tabs={showGifTab || undefined}
+      data-workflows={(reaction && !!workflowContext) || undefined}
+    >
       {externalTrigger?.remove && (
         <div className={styles.emojiRemove}>
           <Button

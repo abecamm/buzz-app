@@ -50,35 +50,67 @@ it("lists exact reaction branches, groups actions, and preserves custom and skin
   });
 });
 
-it("discovers declared emoji and exact trigger filters without promising conditional execution", () => {
+it("lists known emoji with other Basic conditions without predicting whether they pass", () => {
+  const author = `trigger_author == "${"ab".repeat(32)}"`;
   const result = workflowReactions(
     [
       definition({
         name: "Notify",
-        trigger: { on: "reaction_added", emoji: "🎉" },
-        steps: [
-          {
-            id: "send",
-            action: "send_message",
-            if: 'trigger_author == "other"',
-          },
-        ],
+        trigger: { on: "reaction_added", emoji: "🎉", filter: author },
+        steps: [{ id: "send", action: "send_message", if: author }],
       }),
       definition({
         name: "Review",
-        trigger: { on: "reaction_added", filter: 'trigger_emoji == "✅"' },
+        trigger: {
+          on: "reaction_added",
+          filter: `trigger_emoji == "✅" && ${author}`,
+        },
         steps: [{ id: "send", action: "send_message" }],
+      }),
+      definition({
+        name: "Route",
+        trigger: { on: "reaction_added" },
+        steps: [
+          {
+            ...step("check", "🔎", "Check"),
+            if: `${author} && trigger_emoji == "🔎"`,
+          },
+        ],
       }),
     ],
     channelId,
   );
   expect(result).toEqual({
-    incomplete: true,
+    incomplete: false,
     items: [
       { emoji: "🎉", labels: ["Notify"] },
       { emoji: "✅", labels: ["Review"] },
+      { emoji: "🔎", labels: ["Route — Check"] },
     ],
   });
+});
+
+it("keeps any-reaction workflows quiet when they have no enumerable emoji", () => {
+  expect(
+    workflowReactions(
+      [
+        definition({
+          name: "Any reaction",
+          trigger: { on: "reaction_added" },
+          steps: [{ id: "send", action: "send_message" }],
+        }),
+        definition({
+          name: "An author",
+          trigger: {
+            on: "reaction_added",
+            filter: `trigger_author == "${"ab".repeat(32)}"`,
+          },
+          steps: [{ id: "send", action: "send_message" }],
+        }),
+      ],
+      channelId,
+    ),
+  ).toEqual({ items: [], incomplete: false });
 });
 
 it("does not leak other channels, disabled definitions or non-reaction workflows", () => {
@@ -96,6 +128,21 @@ it("does not leak other channels, disabled definitions or non-reaction workflows
         definition({
           ...config,
           trigger: { on: "reaction_added", filter: "false" },
+        }),
+        definition({
+          ...config,
+          trigger: {
+            on: "reaction_added",
+            emoji: "🎉",
+            filter: 'trigger_emoji == "✅"',
+          },
+        }),
+        definition({ ...config, steps: [step("other_emoji", "✅")] }),
+        definition({
+          ...config,
+          steps: [
+            { id: "send", action: "send_message", if: 'trigger_emoji != "🎉"' },
+          ],
         }),
       ],
       channelId,
@@ -122,8 +169,12 @@ it("does not evaluate or guess complex expressions or turn malformed YAML into s
         { ...definition(config), yaml: "[malformed" },
         definition({ ...config, steps: [step("not_an_emoji", "plain text")] }),
         definition({ ...config, steps: [step("not_one_reaction", "✅🎉")] }),
+        definition({
+          ...config,
+          trigger: { on: "reaction_added", emoji: "🎉" },
+        }),
       ],
       channelId,
     ),
-  ).toEqual({ items: [], incomplete: true });
+  ).toEqual({ items: [{ emoji: "🎉", labels: ["Notify"] }], incomplete: true });
 });
