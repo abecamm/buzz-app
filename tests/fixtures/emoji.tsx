@@ -65,6 +65,7 @@ const report = {
   publications: [] as { community: string; event: RelayEvent }[],
   reads: [] as string[],
   workflowReads: [] as { community: string; channels: readonly string[] }[],
+  workflowResults: [] as string[],
   reactionStarted: false,
 };
 const sessions = ["a", "b"].map((community) => {
@@ -213,6 +214,7 @@ steps:
             channels: filters.flatMap((filter) => filter["#h"] ?? []),
           });
           await workflowRead;
+          report.workflowResults.push(community);
           if (workflowFailure) throw new Error("Fixture workflows offline");
           return workflowDiscovery
             ? [

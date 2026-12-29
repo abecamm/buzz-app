@@ -31,7 +31,23 @@ test("discovers channel workflow reactions on demand, explains branches and reac
       page.locator('em-emoji-picker input[type="search"]'),
     ).toBeFocused();
   };
+  const workflowsTab = page.getByRole("tab", {
+    name: "Workflows",
+    exact: true,
+  });
+  const emojiTab = page.getByRole("tab", { name: "Emoji", exact: true });
+  const openWorkflows = async () => {
+    await open();
+    await workflowsTab.click();
+  };
   await open();
+  // Ordinary browsing must not start discovery or add a late-arriving section.
+  expect(await reads()).toEqual([]);
+  await emojiTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(workflowsTab).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(workflowsTab).toHaveAttribute("aria-selected", "true");
   const choices = page.getByRole("region", { name: "Workflow reactions" });
   const review = choices.getByRole("button", {
     name: "✅: Triage — Review complete",
@@ -101,7 +117,7 @@ test("discovers channel workflow reactions on demand, explains branches and reac
       ),
     )
     .toEqual(["✅"]);
-  await open();
+  await openWorkflows();
   const celebrate = choices.getByRole("button", {
     name: ":party:: Triage — Celebrate",
     exact: true,
@@ -143,7 +159,7 @@ test("discovers channel workflow reactions on demand, explains branches and reac
     "https://a.test/media/1.png",
   ]);
   await page.getByRole("button", { name: "Switch community" }).click();
-  await open();
+  await openWorkflows();
   await expect(
     choices.getByRole("button", {
       name: "🎉: Other community — Review complete",
@@ -153,7 +169,7 @@ test("discovers channel workflow reactions on demand, explains branches and reac
   await expect(choices.getByRole("button", { name: /Triage/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Switch community" }).click();
-  await open();
+  await openWorkflows();
   await expect(review).toBeVisible();
   await page.evaluate(() => window.emojiFixture.disableWorkflow());
   await refresh.focus();
@@ -168,18 +184,14 @@ test("discovers channel workflow reactions on demand, explains branches and reac
   await expect(
     choices.getByText("No configured workflow reactions."),
   ).toBeVisible();
-  await expect(
-    page.locator('em-emoji-picker input[type="search"]'),
-  ).toBeVisible();
+  await expect(emojiTab).toBeVisible();
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.emojiFixture.failWorkflows(true));
-  await open();
+  await openWorkflows();
   await expect(
     page.getByRole("button", { name: "Retry workflow reactions" }),
   ).toBeVisible();
-  await expect(
-    page.locator('em-emoji-picker input[type="search"]'),
-  ).toBeVisible();
+  await expect(emojiTab).toBeVisible();
   await page.evaluate(() => {
     window.emojiFixture.failWorkflows(false);
     window.emojiFixture.holdWorkflows();
@@ -204,25 +216,31 @@ test("discovers channel workflow reactions on demand, explains branches and reac
   // A broad trigger is not an incomplete enumeration and should stay quiet.
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.emojiFixture.anyReactionWorkflow());
-  await open();
+  await openWorkflows();
   await expect(
     page
       .getByRole("dialog", { name: "Emoji picker" })
       .locator('[aria-busy="true"]'),
   ).toHaveCount(0);
-  await expect(choices).toHaveCount(0);
+  await expect(
+    choices.getByText("No configured workflow reactions."),
+  ).toBeVisible();
+  await expect(
+    choices.getByText("Some workflow triggers could not be listed."),
+  ).toHaveCount(0);
   // A removed custom emoji must be disclosed even when it is the only trigger.
   await page.keyboard.press("Escape");
   await page.evaluate(() => {
     window.emojiFixture.onlyCustomWorkflow();
     window.emojiFixture.remove();
   });
-  await open();
+  await openWorkflows();
   await expect(
     choices.getByText("Some workflow triggers could not be listed."),
   ).toBeVisible();
   await expect(choices.getByRole("button", { name: /:party:/ })).toHaveCount(0);
   // The missing shortcut must not take away the ordinary reaction picker.
+  await emojiTab.click();
   await page.getByRole("searchbox", { name: "Search emoji" }).fill("grinning");
   await page.getByRole("button", { name: "😀", exact: true }).click();
   await expect
@@ -237,80 +255,105 @@ test("discovers channel workflow reactions on demand, explains branches and reac
   expect(errors.unexplained()).toEqual([]);
 });
 
-test("keeps an aimed ordinary reaction stable while workflow discovery arrives", async ({
-  page,
-}, testInfo) => {
-  const errors = watchPageErrors(page);
-  await page.route("**/emoji-media/**", (route) =>
-    route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"/>',
-    }),
-  );
-  await page.setViewportSize({ width: 1280, height: 1100 });
-  // Each permutation starts with fresh history in this isolated fixture origin.
-  await page.addInitScript(() => localStorage.clear());
-  const directions = [];
-  for (const direction of ["bottom", "top"]) {
-    for (const populated of [false, true]) {
-      await page.goto(
-        "/tests/fixtures/emoji.html?reactions&workflow-reactions",
-      );
-      await page.locator("main").evaluate((element, direction) => {
-        element.style.marginTop = direction === "top" ? "500px" : "20px";
-      }, direction);
-      await page.evaluate((populated) => {
-        if (!populated) window.emojiFixture.disableWorkflow();
-        window.emojiFixture.holdWorkflows();
-      }, populated);
-      const root = page
-        .locator("[data-message-id]")
-        .filter({ hasText: "Historic" });
-      await hoverMessage(root);
-      await root
-        .getByRole("group", { name: "Message actions", includeHidden: true })
-        .getByRole("button", { name: "Add reaction", exact: true })
-        .click();
-      const popup = page.getByRole("dialog", { name: "Emoji picker" });
-      const target = page.getByRole("button", { name: "😃", exact: true });
-      try {
-        await expect(target).toBeVisible();
-        await expect(popup.locator('[aria-busy="true"]')).toHaveCount(1);
-        await expect(popup).toHaveAttribute("data-side", direction);
-        directions.push({
-          requested: direction,
-          populated,
-          actual: await popup.getAttribute("data-side"),
-        });
-        const box = await target.boundingBox();
-        const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-        await page.mouse.move(point.x, point.y);
-        await page.evaluate(() => window.emojiFixture.releaseWorkflows());
-        await expect(popup.locator('[aria-busy="true"]')).toHaveCount(0);
-        await page.screenshot({
-          path: testInfo.outputPath(
-            `workflow-arrived-${direction}-${populated ? "populated" : "empty"}.png`,
-          ),
-        });
-        // Click where the user aimed BEFORE the relay response, not the emoji's new location.
-        await page.mouse.click(point.x, point.y);
-        await expect
-          .poll(() =>
-            page.evaluate(() =>
-              window.emojiFixture.report.publications
-                .filter(({ event }) => event.kind === 7)
-                .map(({ event }) => event.content),
+for (const direction of ["bottom", "top"]) {
+  test(`keeps aimed ordinary reactions stable after leaving pending discovery (${direction})`, async ({
+    page,
+  }, testInfo) => {
+    const errors = watchPageErrors(page);
+    await page.route("**/emoji-media/**", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"/>',
+      }),
+    );
+    await page.setViewportSize({ width: 1280, height: 1100 });
+    // Each permutation starts with fresh history in this isolated fixture origin.
+    await page.addInitScript(() => localStorage.clear());
+    for (const [row, emoji] of [
+      ["first", "😃"],
+      ["lower", "😛"],
+    ]) {
+      for (const populated of [false, true]) {
+        await page.goto(
+          "/tests/fixtures/emoji.html?reactions&workflow-reactions",
+        );
+        await page.locator("main").evaluate((element, direction) => {
+          element.style.marginTop = direction === "top" ? "500px" : "20px";
+        }, direction);
+        await page.evaluate((populated) => {
+          if (!populated) window.emojiFixture.disableWorkflow();
+          window.emojiFixture.holdWorkflows();
+        }, populated);
+        const root = page
+          .locator("[data-message-id]")
+          .filter({ hasText: "Historic" });
+        await hoverMessage(root);
+        await root
+          .getByRole("group", { name: "Message actions", includeHidden: true })
+          .getByRole("button", { name: "Add reaction", exact: true })
+          .click();
+        const popup = page.getByRole("dialog", { name: "Emoji picker" });
+        const target = page.getByRole("button", { name: emoji, exact: true });
+        try {
+          await expect(target).toBeVisible();
+          expect(
+            await page.evaluate(() => window.emojiFixture.report.workflowReads),
+          ).toEqual([]);
+          // Start a real delayed read, then return to the ordinary grid before
+          // it completes. Neither the late result nor disposing its view may
+          // cover a target the user is already aiming at.
+          await popup
+            .getByRole("tab", { name: "Workflows", exact: true })
+            .click();
+          await expect(popup.locator('[aria-busy="true"]')).toHaveCount(1);
+          await expect
+            .poll(() =>
+              page.evaluate(
+                () => window.emojiFixture.report.workflowReads.length,
+              ),
+            )
+            .toBe(1);
+          await popup.getByRole("tab", { name: "Emoji", exact: true }).click();
+          // Visibility alone includes a row clipped by Mart's scrollport. Aim
+          // only once the target is actionable, before releasing the read.
+          await target.click({ trial: true });
+          await expect(popup).toHaveAttribute("data-side", direction);
+          const box = await target.boundingBox();
+          const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+          await page.mouse.move(point.x, point.y);
+          await page.evaluate(() => window.emojiFixture.releaseWorkflows());
+          await expect
+            .poll(() =>
+              page.evaluate(() => window.emojiFixture.report.workflowResults),
+            )
+            .toEqual(["a"]);
+          await expect(
+            popup.getByRole("tab", { name: "Emoji", exact: true }),
+          ).toHaveAttribute("aria-selected", "true");
+          await expect(
+            popup.getByRole("region", { name: "Workflow reactions" }),
+          ).toHaveCount(0);
+          await page.screenshot({
+            path: testInfo.outputPath(
+              `workflow-arrived-${direction}-${row}-${populated ? "populated" : "empty"}.png`,
             ),
-          )
-          .toEqual(["😃"]);
-      } finally {
-        await page.evaluate(() => window.emojiFixture.releaseWorkflows());
-        await testInfo.attach("picker-directions", {
-          body: JSON.stringify(directions),
-          contentType: "application/json",
-        });
+          });
+          // Keep the original pointer, including a lower row that new content could cover.
+          await page.mouse.click(point.x, point.y);
+          await expect
+            .poll(() =>
+              page.evaluate(() =>
+                window.emojiFixture.report.publications
+                  .filter(({ event }) => event.kind === 7)
+                  .map(({ event }) => event.content),
+              ),
+            )
+            .toEqual([emoji]);
+        } finally {
+          await page.evaluate(() => window.emojiFixture.releaseWorkflows());
+        }
       }
     }
-  }
-  expect(errors.unexplained()).toEqual([]);
-});
+    expect(errors.unexplained()).toEqual([]);
+  });
+}

@@ -211,8 +211,8 @@
   border-radius: var(--radius-control);
 }
 
-/* Discovery uses the existing picker height, not extra height that reanchors an
-   upward-opening popup. Its results shrink only the bottom of Mart's viewport. */
+/* The tab strip and browsing area are reserved before any workflow read. Results
+   live in their own explicit tab, never over or inside the ordinary emoji grid. */
 .emojiContent[data-workflows] {
   height: var(--picker-panel-height);
 }
@@ -223,13 +223,12 @@
   flex: 1;
 }
 .workflowReactionPanel {
-  flex-shrink: 0;
-  max-height: 50%;
+  min-height: 0;
+  flex: 1;
   overflow-y: auto;
 }
 .workflowReactions {
   padding: var(--space-3);
-  border-top: 1px solid var(--border-standard);
 }
 .workflowReactionGrid {
   display: flex;

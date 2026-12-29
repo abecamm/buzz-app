@@ -4,6 +4,7 @@ import type { GifShortcut } from "./gif-shortcut";
 import { useConversationPresentation } from "../../features/conversation/ConversationPresentation";
 import { ContributionBoundary } from "../../features/conversation/ContributionBoundary";
 import type { WorkflowCapability } from "../../features/workflows/types";
+import { UUID } from "../../features/workflows/protocol";
 import { Tabs } from "../../shared/design-system/ui/Tabs";
 import { Button } from "../../shared/design-system/ui/Button";
 import { LoadingRegion } from "../../shared/design-system/ui/LoadingRegion";
@@ -106,7 +107,7 @@ export function EmojiPicker({
   const active = useConversationPresentation();
   const [colorMode, setColorMode] = useState<"light" | "dark">();
   const [open, setOpen] = useState(!!externalTrigger);
-  const [tab, setTab] = useState<"emoji" | "gifs">("emoji");
+  const [tab, setTab] = useState<"emoji" | "gifs" | "workflows">("emoji");
   const [gifAvailability, setGifAvailability] = useState<{
     community: string;
     supported: boolean | undefined;
@@ -162,6 +163,8 @@ export function EmojiPicker({
   const currentGifs = useRef(gifs);
   currentGifs.current = gifs;
   const showGifTab = gifs === true || tab === "gifs";
+  const showWorkflowTab =
+    reaction && !!workflowContext && UUID.test(workflowContext.channelId);
   const catalog = useSyncExternalStore(
     session.emoji.subscribe,
     session.emoji.snapshot,
@@ -413,39 +416,45 @@ export function EmojiPicker({
     openAddEmoji?.();
   }
   const emojiContent = (
-    <>
-      <div className={styles.emojiMart}>
-        <div ref={setHost} tabIndex={-1} />
-        {addEmojiAction}
-        {skinToneAction}
-      </div>
-      {reaction && workflowContext && (
-        <div className={styles.workflowReactionPanel}>
-          <ContributionBoundary
-            fallback={
-              <p className={styles.emojiStatus}>
-                Workflow reactions unavailable. Close and reopen the picker to
-                retry.
-              </p>
-            }
-          >
-            <Suspense fallback={null}>
-              <WorkflowReactions
-                key={`${scope}:${workflowContext.channelId}`}
-                {...workflowContext}
-                session={session}
-                disabled={disabled}
-                choose={(value) => {
-                  onInsert.current(value);
-                  accepted.current = true;
-                  setOpen(false);
-                }}
-              />
-            </Suspense>
-          </ContributionBoundary>
-        </div>
-      )}
-    </>
+    <div className={styles.emojiMart}>
+      <div ref={setHost} tabIndex={-1} />
+      {addEmojiAction}
+      {skinToneAction}
+    </div>
+  );
+  // Base UI mounts this panel only after the user opens Workflows. A late read
+  // cannot resize or cover the ordinary grid, including its lower rows.
+  const workflowContent = showWorkflowTab && workflowContext && (
+    <div className={styles.workflowReactionPanel}>
+      <ContributionBoundary
+        fallback={
+          <p className={styles.emojiStatus}>
+            Workflow reactions unavailable. Close and reopen the picker to
+            retry.
+          </p>
+        }
+      >
+        <Suspense
+          fallback={
+            <LoadingRegion pending label="Loading workflow reactions…">
+              {null}
+            </LoadingRegion>
+          }
+        >
+          <WorkflowReactions
+            key={`${scope}:${workflowContext.channelId}`}
+            {...workflowContext}
+            session={session}
+            disabled={disabled}
+            choose={(value) => {
+              onInsert.current(value);
+              accepted.current = true;
+              setOpen(false);
+            }}
+          />
+        </Suspense>
+      </ContributionBoundary>
+    </div>
   );
   const gifContent = community && (
     <GifPicker
@@ -483,8 +492,8 @@ export function EmojiPicker({
   const picker = (
     <div
       className={styles.emojiContent}
-      data-tabs={showGifTab || undefined}
-      data-workflows={(reaction && !!workflowContext) || undefined}
+      data-tabs={showGifTab || showWorkflowTab || undefined}
+      data-workflows={showWorkflowTab || undefined}
     >
       {externalTrigger?.remove && (
         <div className={styles.emojiRemove}>
@@ -511,8 +520,17 @@ export function EmojiPicker({
         items={[
           { value: "emoji", label: "Emoji" },
           ...(showGifTab ? [{ value: "gifs" as const, label: "GIF" }] : []),
+          ...(showWorkflowTab
+            ? [{ value: "workflows" as const, label: "Workflows" }]
+            : []),
         ]}
-        renderPanel={(value) => (value === "emoji" ? emojiContent : gifContent)}
+        renderPanel={(value) =>
+          value === "emoji"
+            ? emojiContent
+            : value === "gifs"
+              ? gifContent
+              : workflowContent
+        }
       />
 
       {tab === "emoji" && error && (
@@ -639,6 +657,7 @@ export function EmojiPicker({
       onOpenChange={(next) => {
         setOpen(next);
         if (next) {
+          if (reaction) setTab("emoji");
           accepted.current = false;
           escapeFocus.current = false;
           void session.emoji.ensure("foreground");

@@ -232,9 +232,10 @@ sent just before someone leaves can be credited to whoever takes their place.
 
 ## Workflows
 
-**Workflow reactions.** In a channel, **Add reaction** lists configured emoji
-from enabled reaction workflows. Hover or focus an emoji to see workflow and
-branch names, then select it to react normally. The list recognizes explicit
+**Workflow reactions.** In a channel, open **Add reaction**, then **Workflows**
+to list configured emoji from enabled reaction workflows. The ordinary **Emoji**
+tab stays separate and opens first. Hover or focus a workflow emoji to see workflow
+and branch names, then select it to react normally. The list recognizes explicit
 emoji triggers and simple emoji-equality conditions; other conditions may still
 prevent a run. It is not a complete list or a guarantee of execution.
 

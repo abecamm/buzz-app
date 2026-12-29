@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ComposerSession } from "../../features/messages/composer-session";
 import { isReactionShortcode } from "../../features/relay/emoji";
 import { UUID } from "../../features/workflows/protocol";
@@ -38,7 +32,6 @@ function Choices({ capability, channelId, session, disabled, choose }: Props) {
       [capability, channelId],
     ),
   );
-  const shown = useRef(false);
   useEffect(() => {
     // Capability invalidation purges old choices; reread only while open.
     if (snapshot?.status === "idle") void refresh();
@@ -53,7 +46,13 @@ function Choices({ capability, channelId, session, disabled, choose }: Props) {
     () => workflowReactions(snapshot?.data.items ?? [], channelId),
     [snapshot?.data, channelId],
   );
-  if (!snapshot || snapshot.status === "unavailable") return null;
+  if (!snapshot) return null;
+  if (snapshot.status === "unavailable")
+    return (
+      <p className={styles.emojiStatus}>
+        Workflow reactions unavailable. The emoji picker still works.
+      </p>
+    );
   const pending = snapshot.status === "idle" || snapshot.status === "loading";
   const failed = snapshot.status === "error";
   const available = choices.items.flatMap(({ emoji, labels }) => {
@@ -70,9 +69,8 @@ function Choices({ capability, channelId, session, disabled, choose }: Props) {
     choices.incomplete ||
     snapshot.data.partial ||
     available.length !== choices.items.length;
-  // Keep the same refresh/retry control after an explicit refresh, even if its
-  // new result is empty. A picker that starts with no shortcuts stays quiet.
-  shown.current ||= available.length > 0 || incomplete || failed;
+  // This panel is explicitly opened. Keep its header/control mounted through
+  // loading, errors and empty results so refresh/retry never loses focus.
   const refreshLabel = failed
     ? "Retry workflow reactions"
     : "Refresh workflow reactions";
@@ -82,68 +80,66 @@ function Choices({ capability, channelId, session, disabled, choose }: Props) {
       label="Loading workflow reactions…"
       statusVisibility="screen-reader"
     >
-      {shown.current && (
-        <section
-          className={styles.workflowReactions}
-          aria-label="Workflow reactions"
-        >
-          <InlineHeader
-            title="Workflow reactions"
-            actions={
+      <section
+        className={styles.workflowReactions}
+        aria-label="Workflow reactions"
+      >
+        <InlineHeader
+          title="Workflow reactions"
+          actions={
+            <IconButton
+              aria-label={refreshLabel}
+              title={refreshLabel}
+              icon={<ArrowsClockwiseIcon size={16} />}
+              loading={pending}
+              onClick={() => void refresh()}
+            />
+          }
+        />
+        {failed ? (
+          <p>
+            Workflow reactions could not be checked. The emoji picker still
+            works.
+          </p>
+        ) : available.length > 0 ? (
+          <p className="text-caption">
+            Configured triggers; other conditions may apply.
+          </p>
+        ) : !pending && !incomplete ? (
+          <p className="text-caption">No configured workflow reactions.</p>
+        ) : null}
+        <div className={styles.workflowReactionGrid}>
+          {available.map(({ emoji, labels, source }) => {
+            const label = `${emoji}: ${labels.join("; ")}`;
+            return (
               <IconButton
-                aria-label={refreshLabel}
-                title={refreshLabel}
-                icon={<ArrowsClockwiseIcon size={16} />}
-                loading={pending}
-                onClick={() => void refresh()}
+                key={emoji}
+                aria-label={label}
+                title={label}
+                size="lg"
+                disabled={disabled}
+                onClick={() => choose(emoji)}
+                {...(source
+                  ? {
+                      icon: (
+                        <img
+                          className={styles.workflowReactionImage}
+                          src={source}
+                          alt=""
+                        />
+                      ),
+                    }
+                  : { emoji })}
               />
-            }
-          />
-          {failed ? (
-            <p>
-              Workflow reactions could not be checked. The emoji picker still
-              works.
-            </p>
-          ) : available.length > 0 ? (
-            <p className="text-caption">
-              Configured triggers; other conditions may apply.
-            </p>
-          ) : !pending && !incomplete ? (
-            <p className="text-caption">No configured workflow reactions.</p>
-          ) : null}
-          <div className={styles.workflowReactionGrid}>
-            {available.map(({ emoji, labels, source }) => {
-              const label = `${emoji}: ${labels.join("; ")}`;
-              return (
-                <IconButton
-                  key={emoji}
-                  aria-label={label}
-                  title={label}
-                  size="lg"
-                  disabled={disabled}
-                  onClick={() => choose(emoji)}
-                  {...(source
-                    ? {
-                        icon: (
-                          <img
-                            className={styles.workflowReactionImage}
-                            src={source}
-                            alt=""
-                          />
-                        ),
-                      }
-                    : { emoji })}
-                />
-              );
-            })}
-          </div>
-          {incomplete && (
-            <p className="text-caption">
-              Some workflow triggers could not be listed.
-            </p>
-          )}
-        </section>
-      )}
+            );
+          })}
+        </div>
+        {incomplete && (
+          <p className="text-caption">
+            Some workflow triggers could not be listed.
+          </p>
+        )}
+      </section>
     </LoadingRegion>
   );
 }
