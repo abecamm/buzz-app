@@ -107,7 +107,7 @@ export function EmojiPicker({
   const active = useConversationPresentation();
   const [colorMode, setColorMode] = useState<"light" | "dark">();
   const [open, setOpen] = useState(!!externalTrigger);
-  const [tab, setTab] = useState<"emoji" | "gifs" | "workflows">("emoji");
+  const [tab, setTab] = useState<"emoji" | "gifs">("emoji");
   const [gifAvailability, setGifAvailability] = useState<{
     community: string;
     supported: boolean | undefined;
@@ -132,6 +132,7 @@ export function EmojiPicker({
     popupWidth - PICKER_COLUMN_CHROME * scale,
     scale * 16,
   );
+  const [workflowOpen, setWorkflowOpen] = useState(false);
   const [error, setError] = useState<string>();
   const [attempt, retry] = useState(0);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -515,8 +516,11 @@ export function EmojiPicker({
       <Tabs
         variant="panel"
         label="Media type"
-        value={tab}
-        onValueChange={setTab}
+        value={workflowOpen ? "workflows" : tab}
+        onValueChange={(next) => {
+          setWorkflowOpen(next === "workflows");
+          if (next !== "workflows") setTab(next);
+        }}
         items={[
           { value: "emoji", label: "Emoji" },
           ...(showGifTab ? [{ value: "gifs" as const, label: "GIF" }] : []),
@@ -533,7 +537,7 @@ export function EmojiPicker({
         }
       />
 
-      {tab === "emoji" && error && (
+      {!workflowOpen && tab === "emoji" && error && (
         <div role="alert" className={styles.emojiStatus}>
           Could not load emoji picker: {error}
           <Button type="button" onClick={() => retry(attempt + 1)}>
@@ -542,21 +546,25 @@ export function EmojiPicker({
         </div>
       )}
       {/* Session recovery retries a transient failure; Unicode stays usable. */}
-      {tab === "emoji" &&
+      {!workflowOpen &&
+        tab === "emoji" &&
         (catalog.status === "loading" ||
           (catalog.status === "error" && catalog.transient)) && (
           <LoadingRegion pending label="Loading community emoji…">
             {null}
           </LoadingRegion>
         )}
-      {tab === "emoji" && catalog.error && !catalog.transient && (
-        <div className={styles.emojiStatus}>
-          <p role="alert">{catalog.error}</p>
-          <Button type="button" onClick={() => void session.emoji.refresh()}>
-            Retry emoji
-          </Button>
-        </div>
-      )}
+      {!workflowOpen &&
+        tab === "emoji" &&
+        catalog.error &&
+        !catalog.transient && (
+          <div className={styles.emojiStatus}>
+            <p role="alert">{catalog.error}</p>
+            <Button type="button" onClick={() => void session.emoji.refresh()}>
+              Retry emoji
+            </Button>
+          </div>
+        )}
     </div>
   );
   const button = (
@@ -657,7 +665,7 @@ export function EmojiPicker({
       onOpenChange={(next) => {
         setOpen(next);
         if (next) {
-          if (reaction) setTab("emoji");
+          setWorkflowOpen(false);
           accepted.current = false;
           escapeFocus.current = false;
           void session.emoji.ensure("foreground");
